@@ -121,22 +121,33 @@ In **Optimized (`v2`)**, every fix mapped directly to a trace finding:
 
 ## Traces and Screenshots
 
-> **Screenshot Checklist (5 Sentry views captured directly from `exultia-technologies/clawguard-agent`):**
+### 1. Explore → Agents & Conversations Comparison (`Optimized` vs. `Baseline`)
 
-1. **AI Agents Dashboard (Overview, Models & Tools)** — [`https://exultia-technologies.sentry.io/dashboards/`](https://exultia-technologies.sentry.io/dashboards/)
-   `[INSERT SENTRY SCREENSHOT 1 HERE — Dashboards -> AI Agents showing token drop, model costs, and Tool Errors]`
+![Sentry Explore Agents and Conversations comparing Optimized vs Baseline ClawGuard runs](https://raw.githubusercontent.com/exultia-tech/clawguard-sentry-tracing/main/docs/screenshots/sentry-agents-conversations.jpg)
 
-2. **Baseline Trace AI Spans Waterfall (`77a3916b3ba94e94a09eb78539b72560`, 11 LLM calls, 2 red tool errors, `78.48s`, `$0.078949`)** — [`https://exultia-technologies.sentry.io/explore/traces/?project=4512623394619392`](https://exultia-technologies.sentry.io/explore/traces/?project=4512623394619392)
-   `[INSERT SENTRY SCREENSHOT 2 HERE — Baseline Trace AI Spans waterfall highlighting 10.5s LLM waits and red inspect_host_cbom / trigger_remediation spans]`
+Sentry's **Explore → Agents → Conversations** view puts the before-and-after contrast in one table:
+- **Optimized (`inc_cve_2024_6387_optimized_1797608924` — `CVE-2024-6387 Phase 1 Triage Readiness`):** `26.00s`, `5` messages, **`0` errors**, **`$0.0129`** (`collect_phase1_triage` +2)
+- **Baseline (`inc_cve_2024_6387_baseline_1797608924` — `CVE-2024-6387 Triage on clawguard-target`):** `1.20min`, `11` messages, **`2` errors**, **`$0.0789`** (`fetch_vantage_intel`, `inspect_host_cbom` +5)
+- Top metrics across our verification runs show **`$0.195` Estimated Cost**, **`7` Agent Runs**, and **`22` Tool Calls** across `ClawGuard SecOps (baseline)` and `ClawGuard SecOps (optimized)`.
 
-3. **Optimized Trace AI Spans Waterfall (`aed5617e1185463ba9cbb8ba57b2fc99`, 5 LLM calls, `0` errors, `31.49s`, `$0.012925`)** — [`https://exultia-technologies.sentry.io/explore/traces/?project=4512623394619392`](https://exultia-technologies.sentry.io/explore/traces/?project=4512623394619392)
-   `[INSERT SENTRY SCREENSHOT 3 HERE — Optimized Trace AI Spans waterfall showing clean 10/10 spans and peak 2,416 input tokens]`
+### 2. Sentry Issues Feed (`CLAWGUARD-AGENT-3` & `CLAWGUARD-AGENT-4`)
 
-4. **Sentry Issues & Unminified Stack Trace (`CLAWGUARD-AGENT-3` `ToolParameterError` & `CLAWGUARD-AGENT-4` `PolicyDeniedError`)** — [`https://exultia-technologies.sentry.io/issues/?project=4512623394619392`](https://exultia-technologies.sentry.io/issues/?project=4512623394619392)
-   `[INSERT SENTRY SCREENSHOT 4 HERE — Sentry Issues list + CLAWGUARD-AGENT-3 stack trace pointing to src/tools.mjs]`
+![Sentry Issues showing ToolParameterError and PolicyDeniedError from baseline runs](https://raw.githubusercontent.com/exultia-tech/clawguard-sentry-tracing/main/docs/screenshots/sentry-issues-feed.png)
 
-5. **Conversations Replay (`inc_cve_2024_6387_baseline_1797608924` vs. `inc_cve_2024_6387_optimized_1797608924`)** — [`https://exultia-technologies.sentry.io/explore/agents/`](https://exultia-technologies.sentry.io/explore/agents/)
-   `[INSERT SENTRY SCREENSHOT 5 HERE — Explore -> Agents -> Conversations showing full multi-turn transcript, prompt-injection refusal, and cost/token comparison]`
+Capturing exceptions inside failed `gen_ai.execute_tool` spans isolated the exact two reliability bugs in `tools`:
+- **`CLAWGUARD-AGENT-3` — `ToolParameterError` (`inspect_host_cbom`):** `Unsupported format "cyclonedx"; legacy endpoint expects "summary" or "cdx-1.6"`
+- **`CLAWGUARD-AGENT-4` — `PolicyDeniedError` (`trigger_remediation`):** `HTTP 403 policy_denied: POST /webhook/trigger denied in Phase 1 (observe-only); operator JIT approval required`
+
+### 3. Explore → Traces (Live Span Samples)
+
+![Sentry Explore Traces Span Samples showing gen_ai.generate_content and gen_ai.execute_tool spans](https://raw.githubusercontent.com/exultia-tech/clawguard-sentry-tracing/main/docs/screenshots/sentry-traces-spans.jpg)
+
+Real span stream (`219 spans`) showing parent `invoke_agent ClawGuard SecOps (optimized)` transactions nesting `generate_content gemini-3.5-flash` (`6.26s`), `execute_tool rollback_and_revoke_verify` (`4.71ms`), and local target HTTP spans (`GET /api/v1/status`, `POST /webhook/trigger`, `POST /webhook/rollback`).
+
+### Optional High-Impact Drill-Down Views (Recommended Before Publishing)
+
+- **AI Agents Overview Dashboard:** Open **`AI Agents Overview`** from [Dashboards](https://exultia-technologies.sentry.io/dashboards/) (`[INSERT AI AGENTS OVERVIEW DASHBOARD SCREENSHOT HERE]`)
+- **Individual Trace AI Spans Waterfalls:** Click into Baseline Trace [`77a3916b3ba94e94a09eb78539b72560`](https://exultia-technologies.sentry.io/explore/traces/trace/77a3916b3ba94e94a09eb78539b72560/) (`11` LLM calls, `2` red tool errors, `78.48s`) and Optimized Trace [`aed5617e1185463ba9cbb8ba57b2fc99`](https://exultia-technologies.sentry.io/explore/traces/trace/aed5617e1185463ba9cbb8ba57b2fc99/) (`5` LLM calls, `0` errors, `31.49s`) (`[INSERT BASELINE & OPTIMIZED TRACE WATERFALL SCREENSHOTS HERE]`)
 
 ---
 
