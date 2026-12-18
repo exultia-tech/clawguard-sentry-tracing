@@ -6,7 +6,7 @@
 
 Companion observability repository for **[ClawGuard for Exultia](https://github.com/exultia-tech/xul_openclaw)** ([exultia.tech](https://exultia.tech)), built for the **[Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02)** (`#sentrychallenge`).
 
-**Live CI Verification Runner:** [`verify-sentry-tracing.yml`](https://github.com/exultia-tech/clawguard-sentry-tracing/actions/workflows/verify-sentry-tracing.yml) (Latest green run: [`#50355481183`](https://github.com/exultia-tech/clawguard-sentry-tracing/actions/runs/50355481183)) | **Contact:** [info@exultia.tech](mailto:info@exultia.tech)
+**Demo Walkthrough:** [▶ Watch on YouTube (2m28s, 1080p)](https://youtu.be/GpTYVL6hytw) | **Live CI Verification Runner:** [`verify-sentry-tracing.yml`](https://github.com/exultia-tech/clawguard-sentry-tracing/actions/workflows/verify-sentry-tracing.yml) (Latest green run: [`#50355481183`](https://github.com/exultia-tech/clawguard-sentry-tracing/actions/runs/50355481183)) | **Contact:** [info@exultia.tech](mailto:info@exultia.tech)
 
 ClawGuard executes a real multi-turn autonomous SecOps incident workflow against an incoming prompt-injected `CVE-2024-6387` advisory, verifying live signed threat feeds from `mirror.exultia.tech` against a pinned Ed25519 root key (`trust/exultia-root.pub`), enforcing Phase 1 observe-only -> Operator JIT Gate -> Phase 2 live patch & rollback -> post-revoke fail-closed `403`, and streaming full GenAI spans, tool errors, logs, and Conversations directly to Sentry.
 

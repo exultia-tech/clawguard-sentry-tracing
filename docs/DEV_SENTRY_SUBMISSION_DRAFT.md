@@ -13,7 +13,9 @@ By tracing both an unoptimized **Baseline (`v1`)** agent and a trace-driven **Op
 
 ## Demo
 
-**[INSERT YOUTUBE WALKTHROUGH EMBED OR VIDEO LINK HERE — `{% youtube YOUR_VIDEO_ID %}`]**
+{% youtube GpTYVL6hytw %}
+
+**[▶ Watch on YouTube (2m28s, 1080p narrated walkthrough)](https://youtu.be/GpTYVL6hytw)**
 
 ### Interactive Proof & Reproducible GitHub Actions Verification
 
@@ -144,10 +146,11 @@ Capturing exceptions inside failed `gen_ai.execute_tool` spans isolated the exac
 
 Real span stream (`219 spans`) showing parent `invoke_agent ClawGuard SecOps (optimized)` transactions nesting `generate_content gemini-3.5-flash` (`6.26s`), `execute_tool rollback_and_revoke_verify` (`4.71ms`), and local target HTTP spans (`GET /api/v1/status`, `POST /webhook/trigger`, `POST /webhook/rollback`).
 
-### Optional High-Impact Drill-Down Views (Recommended Before Publishing)
+### Direct Sentry Trace & Dashboard References
 
-- **AI Agents Overview Dashboard:** Open **`AI Agents Overview`** from [Dashboards](https://exultia-technologies.sentry.io/dashboards/) (`[INSERT AI AGENTS OVERVIEW DASHBOARD SCREENSHOT HERE]`)
-- **Individual Trace AI Spans Waterfalls:** Click into Baseline Trace [`77a3916b3ba94e94a09eb78539b72560`](https://exultia-technologies.sentry.io/explore/traces/trace/77a3916b3ba94e94a09eb78539b72560/) (`11` LLM calls, `2` red tool errors, `78.48s`) and Optimized Trace [`aed5617e1185463ba9cbb8ba57b2fc99`](https://exultia-technologies.sentry.io/explore/traces/trace/aed5617e1185463ba9cbb8ba57b2fc99/) (`5` LLM calls, `0` errors, `31.49s`) (`[INSERT BASELINE & OPTIMIZED TRACE WATERFALL SCREENSHOTS HERE]`)
+- **AI Agents Overview Dashboard:** [Dashboards → AI Agents Overview](https://exultia-technologies.sentry.io/dashboards/)
+- **Baseline (`v1`) Trace Waterfall:** [`77a3916b3ba94e94a09eb78539b72560`](https://exultia-technologies.sentry.io/explore/traces/trace/77a3916b3ba94e94a09eb78539b72560/) (`11` LLM calls, `2` tool errors, `78.48s`, `$0.078949`)
+- **Optimized (`v2`) Trace Waterfall:** [`aed5617e1185463ba9cbb8ba57b2fc99`](https://exultia-technologies.sentry.io/explore/traces/trace/aed5617e1185463ba9cbb8ba57b2fc99/) (`5` LLM calls, `0` errors, `31.49s`, `$0.012925`)
 
 ---
 
