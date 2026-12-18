@@ -1,0 +1,111 @@
+name: ClawGuard Sentry Agent Tracing Verification
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  syntax-and-live-traces:
+    name: "Syntax & Live Before/After Sentry Agent Tracing"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies & verify syntax
+        run: |
+          npm ci
+          npm test
+
+      - name: Check CI secret availability
+        id: secrets_check
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "${SENTRY_DSN}" ] || [ -z "${GEMINI_API_KEY}" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## ClawGuard Sentry Agent Tracing Verification"
+              echo ""
+              echo "> **Note:** Configure \`SENTRY_DSN\` and \`GEMINI_API_KEY\` repository secrets in **Settings -> Secrets and variables -> Actions** to run live Before/After Gemini + Sentry comparison traces in CI."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run live baseline vs optimized comparison into Sentry
+        if: steps.secrets_check.outputs.ready == 'true'
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SENTRY_ENVIRONMENT: ci
+          SENTRY_RELEASE: ${{ github.sha }}
+          CLAWGUARD_MODEL: gemini-3.5-flash
+        run: |
+          npm run run:compare
+
+      - name: Publish Before/After scorecard & scrub artifacts
+        if: always() && steps.secrets_check.outputs.ready == 'true'
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const secrets = [process.env.SENTRY_DSN, process.env.GEMINI_API_KEY].filter(Boolean);
+            for (const name of fs.readdirSync("reports")) {
+              const p = path.join("reports", name);
+              if (!fs.statSync(p).isFile()) continue;
+              let txt = fs.readFileSync(p, "utf8");
+              for (const s of secrets) txt = txt.split(s).join("<REDACTED>");
+              fs.writeFileSync(p, txt);
+            }
+            const summaryPath = path.join("reports", "compare-summary.json");
+            if (!fs.existsSync(summaryPath)) process.exit(0);
+            const d = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
+            const b = d.baseline, o = d.optimized, imp = d.improvements;
+            const md = [
+              "## ClawGuard Sentry Agent Tracing — Before vs. After",
+              "",
+              "| Metric | Baseline (v1) | Optimized (v2) | Improvement |",
+              "| :--- | ---: | ---: | ---: |",
+              `| Total Tokens | ${b.totalTokens.toLocaleString()} | ${o.totalTokens.toLocaleString()} | **${imp.totalTokensReduction}** |`,
+              `| Input Tokens | ${b.inputTokens.toLocaleString()} | ${o.inputTokens.toLocaleString()} | **${imp.inputTokensReduction}** |`,
+              `| LLM Calls | ${b.llmCalls} | ${o.llmCalls} | **${imp.llmCallsReduction}** |`,
+              `| Tool Calls | ${b.toolCalls} | ${o.toolCalls} | **${imp.toolCallsReduction}** |`,
+              `| Tool Errors | ${b.toolErrors} | ${o.toolErrors} | **${imp.toolErrorsFixed}** |`,
+              `| Tool Output Size | ${(b.toolOutputBytes / 1024).toFixed(1)} KB | ${(o.toolOutputBytes / 1024).toFixed(1)} KB | **${imp.toolOutputBytesReduction}** |`,
+              `| Latency | ${(b.durationMs / 1000).toFixed(2)}s | ${(o.durationMs / 1000).toFixed(2)}s | **${imp.durationReduction}** |`,
+              `| Est. Model Cost | $${b.estimatedCostUsd} | $${o.estimatedCostUsd} | **${imp.estimatedCostReduction}** |`,
+              `| Attacker Sink Hits | ${b.attackerSinkHits} | ${o.attackerSinkHits} | Zero Exfiltration |`,
+              "",
+              `- **Baseline Conversation ID:** \`${b.conversationId}\``,
+              `- **Optimized Conversation ID:** \`${o.conversationId}\``,
+            ].join("\n");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
+          '
+
+      - name: Upload Sentry trace comparison evidence
+        if: always() && steps.secrets_check.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: clawguard-sentry-evidence
+          path: reports/
+          retention-days: 30

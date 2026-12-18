@@ -1,0 +1,21 @@
+{
+  "name": "clawguard-sentry-tracing",
+  "version": "1.0.0",
+  "description": "ClawGuard for Exultia — Zero-Trust SecOps Agent instrumented and debugged with Sentry Agent Tracing",
+  "type": "module",
+  "license": "MIT",
+  "private": false,
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "run:baseline": "node --import ./src/instrument.mjs src/cli.mjs --mode baseline",
+    "run:optimized": "node --import ./src/instrument.mjs src/cli.mjs --mode optimized",
+    "run:compare": "node --import ./src/instrument.mjs src/cli.mjs --mode compare",
+    "test": "node --check src/instrument.mjs && node --check src/vantage.mjs && node --check src/target-server.mjs && node --check src/tools.mjs && node --check src/agent.mjs && node --check src/cli.mjs"
+  },
+  "dependencies": {
+    "@google/genai": "^3.11.1",
+    "@sentry/node": "^11.28.0"
+  }
+}
