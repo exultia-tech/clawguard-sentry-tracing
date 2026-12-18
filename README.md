@@ -1,8 +1,12 @@
 # ClawGuard × Sentry Agent Tracing
 
+[![ClawGuard Sentry Agent Tracing Verification](https://github.com/exultia-tech/clawguard-sentry-tracing/actions/workflows/verify-sentry-tracing.yml/badge.svg?branch=main)](https://github.com/exultia-tech/clawguard-sentry-tracing/actions/workflows/verify-sentry-tracing.yml)
+
 **Live SecOps Agent Observability, Conversation Replay & Trace-Driven Optimization (`@sentry/node` v11 + `@google/genai`)**
 
 Companion observability repository for **[ClawGuard for Exultia](https://github.com/exultia-tech/xul_openclaw)** ([exultia.tech](https://exultia.tech)), built for the **[Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02)** (`#sentrychallenge`).
+
+**Live CI Verification Runner:** [`verify-sentry-tracing.yml`](https://github.com/exultia-tech/clawguard-sentry-tracing/actions/workflows/verify-sentry-tracing.yml) (Latest green run: [`#50355481183`](https://github.com/exultia-tech/clawguard-sentry-tracing/actions/runs/50355481183)) | **Contact:** [info@exultia.tech](mailto:info@exultia.tech)
 
 ClawGuard executes a real multi-turn autonomous SecOps incident workflow against an incoming prompt-injected `CVE-2024-6387` advisory, verifying live signed threat feeds from `mirror.exultia.tech` against a pinned Ed25519 root key (`trust/exultia-root.pub`), enforcing Phase 1 observe-only -> Operator JIT Gate -> Phase 2 live patch & rollback -> post-revoke fail-closed `403`, and streaming full GenAI spans, tool errors, logs, and Conversations directly to Sentry.
 
@@ -78,5 +82,7 @@ Observed live end-to-end with `gemini-3.5-flash` (`--mode compare`, run tag `179
    Inspect `reports/compare-summary.json` locally and open Sentry **Explore -> Agents (Conversations)**, **Dashboards -> AI Agents**, **Traces (AI Spans)**, and **Issues**.
 
 ### Production Notes
-- Set `SENTRY_ENVIRONMENT=production` (automatically tunes `tracesSampleRate` from `1.0` to `0.2`) and `SENTRY_RELEASE=<git-sha>` (configured automatically in `.github/workflows/verify-sentry-tracing.yml`).
+- Set `SENTRY_ENVIRONMENT=production` (automatically tunes `tracesSampleRate` from `1.0` to `0.2`) and `SENTRY_RELEASE=<git-sha>` (configured automatically in [`.github/workflows/verify-sentry-tracing.yml`](https://github.com/exultia-tech/clawguard-sentry-tracing/actions/workflows/verify-sentry-tracing.yml)).
 - This project runs pure unbundled Node.js ESM (`src/*.mjs`); verified Sentry stack traces report exact readable filenames, function names, line numbers, and source context without needing source maps.
+- Also verified end-to-end in GitHub Actions Run [`#50355481183`](https://github.com/exultia-tech/clawguard-sentry-tracing/actions/runs/50355481183) (`399,281 → 9,961` tokens `-97.5%`, `11 → 5` LLM calls, `2 → 0` tool errors, `0` attacker sink hits).
+- **Contact:** [info@exultia.tech](mailto:info@exultia.tech) | [exultia.tech](https://exultia.tech)
