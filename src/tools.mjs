@@ -34,7 +34,15 @@ async function httpJson(url, options = {}) {
  * Create instrumented toolsets for either "baseline" (v1 unoptimized) or
  * "optimized" (v2 trace-driven fix) agent runs.
  */
-export function createToolset({ mode, phaseGetter, setPhaseFn, targetServer, targetBaseUrl, reportsDir }) {
+export function createToolset({
+  mode,
+  provider = "gemini",
+  phaseGetter,
+  setPhaseFn,
+  targetServer,
+  targetBaseUrl,
+  reportsDir,
+}) {
   fs.mkdirSync(reportsDir, { recursive: true });
   const agentName = `ClawGuard SecOps (${mode})`;
   const stats = {
@@ -113,9 +121,15 @@ export function createToolset({ mode, phaseGetter, setPhaseFn, targetServer, tar
 
     const handlers = {
       fetch_vantage_intel: async ({ targetCve = "CVE-2024-6387" }) => {
+        const rawItemsLimit = Number(
+          process.env.CLAWGUARD_BASELINE_RAW_ITEMS || (provider === "local" ? 10 : 120),
+        );
+        const rawPackagesPerItem = provider === "local" ? 4 : null;
         const { summary } = await fetchVerifiedVantageIntel({
           targetCve,
-          includeRawItems: true, // v1 bloat: dumps 120 raw items straight into context
+          includeRawItems: true, // v1 bloat: dumps raw items straight into context
+          rawItemsLimit,
+          rawPackagesPerItem,
         });
         fs.writeFileSync(
           path.join(reportsDir, "baseline-vantage.json"),

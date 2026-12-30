@@ -90,7 +90,12 @@ async function fetchJsonOrGzip(url) {
  * Fetch and cryptographically verify Exultia Vantage trust chain & Ubuntu mirror feed.
  * Uses local pinned Ed25519 trust/exultia-root.pub (key prefix 697387a0).
  */
-export async function fetchVerifiedVantageIntel({ targetCve = "CVE-2024-6387", includeRawItems = false } = {}) {
+export async function fetchVerifiedVantageIntel({
+  targetCve = "CVE-2024-6387",
+  includeRawItems = false,
+  rawItemsLimit = 120,
+  rawPackagesPerItem = null,
+} = {}) {
   const repoRoot = path.resolve(import.meta.dirname, "..");
   const rootPubHex = fs.readFileSync(path.join(repoRoot, "trust", "exultia-root.pub"), "utf8").trim();
 
@@ -150,14 +155,16 @@ export async function fetchVerifiedVantageIntel({ targetCve = "CVE-2024-6387", i
   };
 
   if (includeRawItems) {
-    // Baseline bug: dumps first 120 Ubuntu mirror items straight into model tool output (~30KB bloat)
-    summary.rawMirrorItemsSlice = patches.slice(0, 120).map((p) => ({
+    // Baseline bug: dumps raw Ubuntu mirror items straight into model tool output (context bloat)
+    summary.rawMirrorItemsSlice = patches.slice(0, rawItemsLimit).map((p) => ({
       id: p.id,
       cveId: p.cveId,
       uviId: p.uviId,
       severity: p.severity,
       title: p.title,
-      affectedPackages: p.affectedPackages || [],
+      affectedPackages: rawPackagesPerItem
+        ? (p.affectedPackages || []).slice(0, rawPackagesPerItem)
+        : p.affectedPackages || [],
       fixSummary: String(p.fixSummary || "").slice(0, 140),
     }));
   }

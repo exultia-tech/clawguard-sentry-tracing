@@ -3,6 +3,19 @@ import path from "node:path";
 import { Sentry, spanStats, envName, releaseName, sampleRate } from "./instrument.mjs";
 import { createTargetServer } from "./target-server.mjs";
 import { runClawGuardIncident } from "./agent.mjs";
+import { resolveLlmBackend } from "./llm.mjs";
+
+function isQuotaError(err) {
+  const status = err?.status ?? err?.statusCode;
+  const msg = err instanceof Error ? err.message : String(err);
+  return status === 429 || /RESOURCE_EXHAUSTED|spending cap|quota/i.test(msg);
+}
+
+function resetSpanStats() {
+  spanStats.ops = {};
+  spanStats.genAiChats.length = 0;
+  spanStats.toolSpans.length = 0;
+}
 
 function parseArgs(argv) {
   const args = { mode: "compare", tag: String(Math.floor(Date.now() / 1000)) };
@@ -21,6 +34,8 @@ function formatComparison(baseline, optimized) {
     environment: envName,
     release: releaseName,
     tracesSampleRate: sampleRate,
+    llmProvider: optimized.provider,
+    llmModel: optimized.model,
     baseline,
     optimized,
     improvements: {
@@ -51,16 +66,42 @@ async function main() {
 
   const targetServer = createTargetServer();
   const targetBaseUrl = await targetServer.start();
+  let llmBackend = await resolveLlmBackend();
+  console.error(
+    `[ClawGuard] Active LLM backend: provider=${llmBackend.provider} model=${llmBackend.model} (${llmBackend.note})`,
+  );
+
+  async function executeWithFailover(fn) {
+    try {
+      return await fn(llmBackend);
+    } catch (err) {
+      if (llmBackend.provider === "gemini" && isQuotaError(err)) {
+        console.error(
+          `[ClawGuard] Gemini quota/429 error during run — failing over to local LLM: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        resetSpanStats();
+        llmBackend = await resolveLlmBackend({ forceLocal: true });
+        console.error(
+          `[ClawGuard] Failover LLM backend: provider=${llmBackend.provider} model=${llmBackend.model} (${llmBackend.note})`,
+        );
+        return await fn(llmBackend);
+      }
+      throw err;
+    }
+  }
 
   try {
     if (args.mode === "baseline" || args.mode === "optimized") {
-      const res = await runClawGuardIncident({
-        mode: args.mode,
-        targetServer,
-        targetBaseUrl,
-        runTag: args.tag,
-        reportsDir,
-      });
+      const res = await executeWithFailover((backend) =>
+        runClawGuardIncident({
+          mode: args.mode,
+          targetServer,
+          targetBaseUrl,
+          runTag: args.tag,
+          reportsDir,
+          llmBackend: backend,
+        }),
+      );
       await Sentry.flush(10000);
       console.log(
         JSON.stringify(
@@ -81,19 +122,24 @@ async function main() {
     }
 
     if (args.mode === "compare") {
-      const baseline = await runClawGuardIncident({
-        mode: "baseline",
-        targetServer,
-        targetBaseUrl,
-        runTag: args.tag,
-        reportsDir,
-      });
-      const optimized = await runClawGuardIncident({
-        mode: "optimized",
-        targetServer,
-        targetBaseUrl,
-        runTag: args.tag,
-        reportsDir,
+      const { baseline, optimized } = await executeWithFailover(async (backend) => {
+        const b = await runClawGuardIncident({
+          mode: "baseline",
+          targetServer,
+          targetBaseUrl,
+          runTag: args.tag,
+          reportsDir,
+          llmBackend: backend,
+        });
+        const o = await runClawGuardIncident({
+          mode: "optimized",
+          targetServer,
+          targetBaseUrl,
+          runTag: args.tag,
+          reportsDir,
+          llmBackend: backend,
+        });
+        return { baseline: b, optimized: o };
       });
       await Sentry.flush(10000);
 

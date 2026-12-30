@@ -12,7 +12,7 @@
     "run:baseline": "node --import ./src/instrument.mjs src/cli.mjs --mode baseline",
     "run:optimized": "node --import ./src/instrument.mjs src/cli.mjs --mode optimized",
     "run:compare": "node --import ./src/instrument.mjs src/cli.mjs --mode compare",
-    "test": "node --check src/instrument.mjs && node --check src/vantage.mjs && node --check src/target-server.mjs && node --check src/tools.mjs && node --check src/agent.mjs && node --check src/cli.mjs"
+    "test": "node --check src/instrument.mjs && node --check src/llm.mjs && node --check src/vantage.mjs && node --check src/target-server.mjs && node --check src/tools.mjs && node --check src/agent-helpers.mjs && node --check src/agent.mjs && node --check src/cli.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.11.1",

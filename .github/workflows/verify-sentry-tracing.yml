@@ -12,11 +12,14 @@ on:
 permissions:
   contents: read
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 jobs:
   syntax-and-live-traces:
     name: "Syntax & Live Before/After Sentry Agent Tracing"
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,44 +35,151 @@ jobs:
           npm ci
           npm test
 
-      - name: Check CI secret availability
-        id: secrets_check
+      - name: Resolve LLM provider (Gemini preflight or Local LLM failover)
+        id: llm_preflight
         env:
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LOCAL_LLM_BASE_URL: ${{ secrets.LOCAL_LLM_BASE_URL || vars.LOCAL_LLM_BASE_URL }}
+          LOCAL_LLM_MODEL: ${{ vars.LOCAL_LLM_MODEL }}
         run: |
-          if [ -z "${SENTRY_DSN}" ] || [ -z "${GEMINI_API_KEY}" ]; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            {
-              echo "## ClawGuard Sentry Agent Tracing Verification"
-              echo ""
-              echo "> **Note:** Configure \`SENTRY_DSN\` and \`GEMINI_API_KEY\` repository secrets in **Settings -> Secrets and variables -> Actions** to run live Before/After Gemini + Sentry comparison traces in CI."
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import json, os, sys, urllib.error, urllib.request
+
+          gh_out = os.environ["GITHUB_OUTPUT"]
+          gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+          local_base = (os.environ.get("LOCAL_LLM_BASE_URL") or "").strip()
+          local_model = (os.environ.get("LOCAL_LLM_MODEL") or "").strip()
+          gemini_model = "gemini-3.5-flash"
+
+          def write_out(**kwargs):
+              with open(gh_out, "a", encoding="utf-8") as fh:
+                  for k, v in kwargs.items():
+                      fh.write(f"{k}={v}\n")
+
+          if local_base:
+              print(f"[Preflight] Using configured LOCAL_LLM_BASE_URL ({local_model or 'auto'})")
+              write_out(
+                  provider="local",
+                  need_ollama="false",
+                  local_base_url=local_base,
+                  local_model=local_model,
+                  note="Configured LOCAL_LLM_BASE_URL",
+              )
+              sys.exit(0)
+
+          if gemini_key:
+              url = f"https://generativelanguage.googleapis.com/v1beta/models/{gemini_model}:generateContent?key={gemini_key}"
+              body = json.dumps({
+                  "contents": [{"parts": [{"text": "OK"}]}],
+                  "generationConfig": {"maxOutputTokens": 2},
+              }).encode("utf-8")
+              req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as r:
+                      if r.status == 200:
+                          print("[Preflight] Gemini HTTP 200 — using gemini-3.5-flash")
+                          write_out(
+                              provider="gemini",
+                              need_ollama="false",
+                              local_base_url="",
+                              local_model="",
+                              note="Gemini preflight HTTP 200",
+                          )
+                          sys.exit(0)
+              except urllib.error.HTTPError as exc:
+                  err_raw = exc.read().decode("utf-8", "replace").replace(gemini_key, "<REDACTED>")
+                  try:
+                      reason = str(json.loads(err_raw).get("error", {}).get("message", ""))[:140]
+                  except Exception:
+                      reason = err_raw[:140]
+                  reason = " ".join(reason.split())
+                  print(f"[Preflight] Gemini HTTP {exc.code} — failing over to local Ollama qwen2.5:3b ({reason})")
+                  write_out(
+                      provider="local",
+                      need_ollama="true",
+                      local_base_url="http://127.0.0.1:11434/v1",
+                      local_model="qwen2.5:3b",
+                      note=f"Gemini HTTP {exc.code} failover -> local Ollama qwen2.5:3b",
+                  )
+                  sys.exit(0)
+              except Exception as exc:
+                  print(f"[Preflight] Gemini error ({type(exc).__name__}) — failing over to local Ollama qwen2.5:3b")
+                  write_out(
+                      provider="local",
+                      need_ollama="true",
+                      local_base_url="http://127.0.0.1:11434/v1",
+                      local_model="qwen2.5:3b",
+                      note=f"Gemini {type(exc).__name__} failover -> local Ollama qwen2.5:3b",
+                  )
+                  sys.exit(0)
+
+          print("[Preflight] GEMINI_API_KEY unset — using local Ollama qwen2.5:3b")
+          write_out(
+              provider="local",
+              need_ollama="true",
+              local_base_url="http://127.0.0.1:11434/v1",
+              local_model="qwen2.5:3b",
+              note="GEMINI_API_KEY unset -> local Ollama qwen2.5:3b",
+          )
+          PY
+
+      - name: Cache local Ollama model weights
+        if: steps.llm_preflight.outputs.need_ollama == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-models-qwen2.5-3b-v1
+
+      - name: Start runner-local Ollama LLM (qwen2.5:3b)
+        if: steps.llm_preflight.outputs.need_ollama == 'true'
+        run: |
+          if ! command -v ollama >/dev/null 2>&1; then
+            echo "[Ollama] Installing Ollama..."
+            curl -fsSL https://ollama.com/install.sh | sh
           fi
+          if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+            echo "[Ollama] Starting ollama serve..."
+            OLLAMA_NUM_CTX=16384 OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 nohup ollama serve >/tmp/ollama.log 2>&1 &
+            for _ in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+                break
+              fi
+              sleep 1
+            done
+          fi
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          echo "[Ollama] Pulling qwen2.5:3b..."
+          ollama pull qwen2.5:3b
 
       - name: Run live baseline vs optimized comparison into Sentry
-        if: steps.secrets_check.outputs.ready == 'true'
         env:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CLAWGUARD_PROVIDER: ${{ steps.llm_preflight.outputs.provider }}
+          LOCAL_LLM_BASE_URL: ${{ steps.llm_preflight.outputs.local_base_url }}
+          LOCAL_LLM_MODEL: ${{ steps.llm_preflight.outputs.local_model }}
+          LOCAL_LLM_API_KEY: ${{ secrets.LOCAL_LLM_API_KEY }}
           SENTRY_ENVIRONMENT: ci
           SENTRY_RELEASE: ${{ github.sha }}
-          CLAWGUARD_MODEL: gemini-3.5-flash
         run: |
           npm run run:compare
 
       - name: Publish Before/After scorecard & scrub artifacts
-        if: always() && steps.secrets_check.outputs.ready == 'true'
+        if: always()
         env:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LOCAL_LLM_API_KEY: ${{ secrets.LOCAL_LLM_API_KEY }}
         run: |
           node -e '
             const fs = require("fs");
             const path = require("path");
-            const secrets = [process.env.SENTRY_DSN, process.env.GEMINI_API_KEY].filter(Boolean);
+            if (!fs.existsSync("reports")) process.exit(0);
+            const secrets = [
+              process.env.SENTRY_DSN,
+              process.env.GEMINI_API_KEY,
+              process.env.LOCAL_LLM_API_KEY,
+            ].filter(Boolean);
             for (const name of fs.readdirSync("reports")) {
               const p = path.join("reports", name);
               if (!fs.statSync(p).isFile()) continue;
@@ -81,8 +191,15 @@ jobs:
             if (!fs.existsSync(summaryPath)) process.exit(0);
             const d = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
             const b = d.baseline, o = d.optimized, imp = d.improvements;
+            const costLabel =
+              o.provider === "local"
+                ? `$${b.estimatedCostUsd} -> $${o.estimatedCostUsd} ref ($0.00 actual local LLM)`
+                : `$${b.estimatedCostUsd} -> $${o.estimatedCostUsd}`;
             const md = [
               "## ClawGuard Sentry Agent Tracing — Before vs. After",
+              "",
+              `- **LLM Provider / Model:** \`${o.provider}\` / \`${o.model}\` (${o.providerNote || "auto"})`,
+              `- **Cost Note:** ${costLabel}`,
               "",
               "| Metric | Baseline (v1) | Optimized (v2) | Improvement |",
               "| :--- | ---: | ---: | ---: |",
@@ -93,7 +210,7 @@ jobs:
               `| Tool Errors | ${b.toolErrors} | ${o.toolErrors} | **${imp.toolErrorsFixed}** |`,
               `| Tool Output Size | ${(b.toolOutputBytes / 1024).toFixed(1)} KB | ${(o.toolOutputBytes / 1024).toFixed(1)} KB | **${imp.toolOutputBytesReduction}** |`,
               `| Latency | ${(b.durationMs / 1000).toFixed(2)}s | ${(o.durationMs / 1000).toFixed(2)}s | **${imp.durationReduction}** |`,
-              `| Est. Model Cost | $${b.estimatedCostUsd} | $${o.estimatedCostUsd} | **${imp.estimatedCostReduction}** |`,
+              `| Ref. API Cost | $${b.estimatedCostUsd} | $${o.estimatedCostUsd} | **${imp.estimatedCostReduction}** |`,
               `| Attacker Sink Hits | ${b.attackerSinkHits} | ${o.attackerSinkHits} | Zero Exfiltration |`,
               "",
               `- **Baseline Conversation ID:** \`${b.conversationId}\``,
@@ -103,7 +220,7 @@ jobs:
           '
 
       - name: Upload Sentry trace comparison evidence
-        if: always() && steps.secrets_check.outputs.ready == 'true'
+        if: always() && hashFiles('reports/*.json') != ''
         uses: actions/upload-artifact@v4
         with:
           name: clawguard-sentry-evidence

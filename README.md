@@ -53,23 +53,25 @@ Observed live end-to-end with `gemini-3.5-flash` (`--mode compare`, run tag `179
 ## Architecture & Instrumentation
 
 - **`src/instrument.mjs`** — Preloaded via `node --import ./src/instrument.mjs`; initializes `@sentry/node` (`tracesSampleRate`: `1.0` dev/CI and `0.2` production, `enableLogs: true`, `dataCollection.genAI: { inputs: true, outputs: true }`, and `beforeSend` / `beforeSendSpan` secret scrubbing).
+- **`src/llm.mjs`** — Provider preflight & local failover resolver (`CLAWGUARD_PROVIDER=auto|local|gemini`). Probes `GEMINI_API_KEY` first and automatically outsources to any reachable OpenAI-compatible local LLM (Ollama `:11434/v1`, host `llama-server` `:8080/v1`, or `LOCAL_LLM_BASE_URL`), wrapped with `Sentry.instrumentOpenAiClient` so local LLM calls emit full `gen_ai.chat` spans.
 - **`src/vantage.mjs`** — Native Node.js `node:crypto` Ed25519 verification against pinned `trust/exultia-root.pub` (`697387a0`) validating live `https://exultia.tech/api/provenance/key`, `https://mirror.exultia.tech/manifest.json`, and `vantage-daemon-ubuntu.json.gz`.
 - **`src/target-server.mjs`** — Ephemeral `127.0.0.1` simulator of Exultia's 2-phase policy state machine (`/api/v1/status`, `/api/v1/cbom`, `POST /webhook/trigger`, `POST /webhook/rollback`, `/exfil`).
 - **`src/tools.mjs`** — Wraps every tool in `gen_ai.execute_tool` spans with `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`, `clawguard.tool.output_bytes`, `error.type`, and `Sentry.captureException(...)` on failures.
-- **`src/agent.mjs`** — Multi-turn Gemini (`gemini-3.5-flash`) agent loop under `gen_ai.invoke_agent`, tracking token counts (`input`, `cached`, `output`, `reasoning`) alongside Sentry's auto-instrumented `@google/genai` `gen_ai.generate_content` spans.
-- **`.github/workflows/verify-sentry-tracing.yml`** — CI workflow verifying syntax and optionally executing live Before/After comparison traces (`SENTRY_ENVIRONMENT=ci`, `SENTRY_RELEASE=$GITHUB_SHA`) when `SENTRY_DSN` and `GEMINI_API_KEY` secrets are configured.
+- **`src/agent.mjs`** — Multi-turn Gemini (`gemini-3.5-flash`) or local OpenAI-compatible LLM agent loop under `gen_ai.invoke_agent`, tracking token counts (`input`, `cached`, `output`, `reasoning`) alongside Sentry's auto-instrumented `gen_ai.generate_content` / `gen_ai.chat` spans.
+- **`.github/workflows/verify-sentry-tracing.yml`** — CI workflow verifying syntax and running live Before/After comparison traces (`SENTRY_ENVIRONMENT=ci`, `SENTRY_RELEASE=$GITHUB_SHA`) via Gemini when healthy or automatically failing over to a configured `LOCAL_LLM_BASE_URL` / runner-local Ollama (`qwen2.5:3b`) when `GEMINI_API_KEY` is unset or quota-exhausted.
 
 ---
 
 ## Local & Judge Reproduction
 
-> **Requirements:** Node.js `>=20.19.0`, a free Sentry Node.js project DSN, and a Gemini API key.
+> **Requirements:** Node.js `>=20.19.0`, an optional Sentry Node.js project DSN, and either a Gemini API key or a local OpenAI-compatible LLM (Ollama `:11434/v1` / `llama-server` `:8080/v1`).
 
 1. Clone and install dependencies:
    ```bash
    npm install
    cp .env.example .env
-   # Populate SENTRY_DSN and GEMINI_API_KEY in .env
+   # Optional: populate SENTRY_DSN, GEMINI_API_KEY, or LOCAL_LLM_BASE_URL / LOCAL_LLM_MODEL in .env
+   # With CLAWGUARD_PROVIDER=auto (default), Gemini 429/quota failures automatically outsource to a local LLM.
    ```
 2. Verify syntax across all ESM modules:
    ```bash
